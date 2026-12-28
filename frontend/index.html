@@ -1,0 +1,2132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Investigator Copilot — Procurement Fraud Audit</title>
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          },
+          colors: {
+            canvas: 'rgb(var(--bg-canvas) / <alpha-value>)',
+            surface: 'rgb(var(--bg-surface) / <alpha-value>)',
+            subtle: 'rgb(var(--bg-subtle) / <alpha-value>)',
+            elevated: 'rgb(var(--bg-elevated) / <alpha-value>)',
+            line: 'rgb(var(--border-default) / <alpha-value>)',
+            'line-strong': 'rgb(var(--border-strong) / <alpha-value>)',
+            ink: {
+              DEFAULT: 'rgb(var(--text-primary) / <alpha-value>)',
+              secondary: 'rgb(var(--text-secondary) / <alpha-value>)',
+              muted: 'rgb(var(--text-muted) / <alpha-value>)',
+            },
+            accent: {
+              DEFAULT: 'rgb(var(--accent) / <alpha-value>)',
+              hover: 'rgb(var(--accent-hover) / <alpha-value>)',
+              soft: 'rgb(var(--accent-soft) / <alpha-value>)',
+              text: 'rgb(var(--accent-text) / <alpha-value>)',
+            },
+          },
+        }
+      }
+    }
+  </script>
+
+  <!-- React 18 & Vis.js -->
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+
+  <style>
+    :root {
+      --bg-canvas: 247 248 250;
+      --bg-surface: 255 255 255;
+      --bg-subtle: 241 243 245;
+      --bg-elevated: 255 255 255;
+      --border-default: 228 231 236;
+      --border-strong: 208 213 221;
+      --text-primary: 16 24 40;
+      --text-secondary: 71 84 103;
+      --text-muted: 102 112 133;
+      --accent: 29 78 216;
+      --accent-hover: 30 64 175;
+      --accent-soft: 239 246 255;
+      --accent-text: 29 78 216;
+      color-scheme: light;
+    }
+
+    html.dark {
+      --bg-canvas: 13 16 22;
+      --bg-surface: 19 23 32;
+      --bg-subtle: 26 31 43;
+      --bg-elevated: 30 36 51;
+      --border-default: 37 44 59;
+      --border-strong: 52 62 82;
+      --text-primary: 242 244 247;
+      --text-secondary: 166 176 195;
+      --text-muted: 124 135 158;
+      --accent: 59 130 246;
+      --accent-hover: 37 99 235;
+      --accent-soft: 30 58 138;
+      --accent-text: 96 165 250;
+      color-scheme: dark;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    body {
+      background-color: rgb(var(--bg-canvas));
+      color: rgb(var(--text-primary));
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+      min-height: 100vh;
+      margin: 0;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    .panel {
+      background-color: rgb(var(--bg-surface));
+      border: 1px solid rgb(var(--border-default));
+      border-radius: 8px;
+    }
+
+    /* Subtle scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb {
+      background: rgb(var(--border-strong));
+      border-radius: 9999px;
+    }
+
+    /* Drawer slide-in */
+    @keyframes drawerIn {
+      from { transform: translateX(24px); opacity: 0; }
+      to { transform: translateX(0); opacity: 1; }
+    }
+    .drawer-enter {
+      animation: drawerIn 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    /* Vis.js tooltip refinement */
+    div.vis-tooltip {
+      background-color: rgb(var(--bg-elevated)) !important;
+      color: rgb(var(--text-primary)) !important;
+      border: 1px solid rgb(var(--border-strong)) !important;
+      border-radius: 6px !important;
+      padding: 8px 10px !important;
+      font-family: 'Inter', sans-serif !important;
+      font-size: 12px !important;
+      line-height: 1.45 !important;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16) !important;
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useMemo, useRef, useCallback } = React;
+
+    /* ------------------------------------------------------------------
+       Consistent 16px stroke icons (Lucide-style, strokeWidth 1.75)
+       Zero emojis anywhere in the interface.
+    ------------------------------------------------------------------ */
+    const Icon = ({ name, className = 'w-4 h-4' }) => {
+      const props = {
+        xmlns: 'http://www.w3.org/2000/svg',
+        viewBox: '0 0 24 24',
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: '1.75',
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        className,
+        'aria-hidden': 'true',
+      };
+
+      const paths = {
+        logo: (
+          <>
+            <rect x="3" y="3" width="18" height="18" rx="3" />
+            <path d="M8 12h8" />
+            <path d="M12 8v8" />
+          </>
+        ),
+        overview: (
+          <>
+            <rect x="3" y="3" width="7" height="7" rx="1" />
+            <rect x="14" y="3" width="7" height="7" rx="1" />
+            <rect x="14" y="14" width="7" height="7" rx="1" />
+            <rect x="3" y="14" width="7" height="7" rx="1" />
+          </>
+        ),
+        building: (
+          <>
+            <rect x="4" y="2" width="16" height="20" rx="2" />
+            <path d="M9 22v-4h6v4" />
+            <path d="M8 6h.01M16 6h.01M12 6h.01M12 10h.01M12 14h.01M16 10h.01M16 14h.01M8 10h.01M8 14h.01" />
+          </>
+        ),
+        network: (
+          <>
+            <circle cx="12" cy="5" r="2.5" />
+            <circle cx="5" cy="18" r="2.5" />
+            <circle cx="19" cy="18" r="2.5" />
+            <path d="M10.8 7.2 6.2 15.8" />
+            <path d="M13.2 7.2 17.8 15.8" />
+            <path d="M7.5 18h9" />
+          </>
+        ),
+        search: (
+          <>
+            <circle cx="11" cy="11" r="7.5" />
+            <path d="m20 20-3.8-3.8" />
+          </>
+        ),
+        external: (
+          <>
+            <path d="M15 3h6v6" />
+            <path d="M10 14 21 3" />
+            <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+          </>
+        ),
+        sun: (
+          <>
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+          </>
+        ),
+        moon: (
+          <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+        ),
+        close: (
+          <>
+            <path d="M18 6 6 18" />
+            <path d="m6 6 12 12" />
+          </>
+        ),
+        check: (
+          <path d="M20 6 9 17l-5-5" />
+        ),
+        flag: (
+          <>
+            <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" />
+            <line x1="4" y1="22" x2="4" y2="15" />
+          </>
+        ),
+        fileText: (
+          <>
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+            <path d="M14 2v6h6" />
+            <path d="M16 13H8M16 17H8M10 9H8" />
+          </>
+        ),
+        message: (
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+        ),
+        layers: (
+          <>
+            <polygon points="12 2 2 7 12 12 22 7 12 2" />
+            <polyline points="2 17 12 22 22 17" />
+            <polyline points="2 12 12 17 22 12" />
+          </>
+        ),
+        code: (
+          <>
+            <polyline points="16 18 22 12 16 6" />
+            <polyline points="8 6 2 12 8 18" />
+          </>
+        ),
+        chevronRight: (
+          <path d="m9 18 6-6-6-6" />
+        ),
+        chevronLeft: (
+          <path d="m15 18-6-6 6-6" />
+        ),
+        arrowUpDown: (
+          <>
+            <path d="m7 15 5 5 5-5" />
+            <path d="m7 9 5-5 5 5" />
+          </>
+        ),
+        send: (
+          <>
+            <path d="m22 2-7 20-4-9-9-4Z" />
+            <path d="M22 2 11 13" />
+          </>
+        ),
+        maximize: (
+          <>
+            <path d="M8 3H5a2 2 0 0 0-2 2v3" />
+            <path d="M21 8V5a2 2 0 0 0-2-2h-3" />
+            <path d="M3 16v3a2 2 0 0 0 2 2h3" />
+            <path d="M16 21h3a2 2 0 0 0 2-2v-3" />
+          </>
+        ),
+        pause: (
+          <>
+            <rect x="6" y="4" width="4" height="16" rx="1" />
+            <rect x="14" y="4" width="4" height="16" rx="1" />
+          </>
+        ),
+        play: (
+          <polygon points="6 4 20 12 6 20 6 4" />
+        ),
+        alertCircle: (
+          <>
+            <circle cx="12" cy="12" r="10" />
+            <line x1="12" y1="8" x2="12" y2="12" />
+            <line x1="12" y1="16" x2="12.01" y2="16" />
+          </>
+        ),
+      };
+
+      return <svg {...props}>{paths[name]}</svg>;
+    };
+
+    /* ------------------------------------------------------------------
+       Formatting Helpers
+    ------------------------------------------------------------------ */
+    const formatCurrency = (val, decimals = 0) => {
+      const n = Number(val) || 0;
+      return new Intl.NumberFormat('en-US', {
+        style: 'currency',
+        currency: 'USD',
+        minimumFractionDigits: decimals,
+        maximumFractionDigits: decimals,
+      }).format(n);
+    };
+
+    const getRecordAmount = (data) => {
+      if (!data) return 0;
+      return Number(data.amount ?? data.total ?? data.invoice_amount ?? 0);
+    };
+
+    const getRecordId = (record) => {
+      if (!record) return '—';
+      const d = record.data || {};
+      return d.invoice_number || d.invoice_id || record.id || '—';
+    };
+
+    const getRiskTier = (score, flagged) => {
+      if (flagged || score >= 45) return 'high';
+      if (score >= 20) return 'medium';
+      return 'low';
+    };
+
+    const RiskBadge = ({ score, flagged, compact = false }) => {
+      const tier = getRiskTier(score, flagged);
+      const styles = {
+        high: 'bg-red-50 text-red-700 border-red-200 dark:bg-red-500/15 dark:text-red-300 dark:border-red-500/25',
+        medium: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/25',
+        low: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/25',
+      };
+      const dotStyles = {
+        high: 'bg-red-600 dark:bg-red-400',
+        medium: 'bg-amber-500 dark:bg-amber-400',
+        low: 'bg-emerald-600 dark:bg-emerald-400',
+      };
+      const labels = {
+        high: compact ? 'High' : 'High Risk',
+        medium: compact ? 'Med' : 'Medium',
+        low: compact ? 'Low' : 'Low Risk',
+      };
+
+      return (
+        <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium border ${styles[tier]}`}>
+          <span className={`w-1.5 h-1.5 rounded-full ${dotStyles[tier]}`} />
+          {labels[tier]}
+        </span>
+      );
+    };
+
+    const DecisionBadge = ({ decision }) => {
+      if (!decision) return null;
+      if (decision === 'cleared') {
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/25">
+            <Icon name="check" className="w-3 h-3" />
+            Cleared
+          </span>
+        );
+      }
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium bg-red-50 text-red-700 border border-red-200 dark:bg-red-500/15 dark:text-red-300 dark:border-red-500/25">
+          <Icon name="flag" className="w-3 h-3" />
+          Escalated
+        </span>
+      );
+    };
+
+    const FactorTag = ({ factor }) => {
+      return (
+        <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-subtle text-ink-secondary border border-line whitespace-nowrap">
+          {factor}
+        </span>
+      );
+    };
+
+    const SkeletonRows = ({ count = 6, cols = 6 }) => (
+      <div className="divide-y divide-line">
+        {Array.from({ length: count }).map((_, idx) => (
+          <div key={idx} className="grid gap-4 px-5 py-3.5 items-center" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
+            {Array.from({ length: cols }).map((__, cIdx) => (
+              <div key={cIdx} className="h-3.5 rounded bg-subtle animate-pulse" style={{ width: cIdx === 0 ? '55%' : '80%' }} />
+            ))}
+          </div>
+        ))}
+      </div>
+    );
+
+    /* ------------------------------------------------------------------
+       Main Application
+    ------------------------------------------------------------------ */
+    function App() {
+      const [theme, setTheme] = useState(() => {
+        try {
+          return localStorage.getItem('ic_theme') || 'light';
+        } catch {
+          return 'light';
+        }
+      });
+
+      const [activeTab, setActiveTab] = useState('overview');
+      const [records, setRecords] = useState([]);
+      const [summary, setSummary] = useState(null);
+      const [vendors, setVendors] = useState([]);
+      const [vendorSummary, setVendorSummary] = useState(null);
+      const [loading, setLoading] = useState(true);
+      const [loadError, setLoadError] = useState(null);
+      const [dataSource, setDataSource] = useState('offline_fallback');
+      const [qdrantUrl, setQdrantUrl] = useState('');
+
+      // Overview table state
+      const [activeFilter, setActiveFilter] = useState('flagged');
+      const [searchQuery, setSearchQuery] = useState('');
+      const [sortField, setSortField] = useState('risk_score');
+      const [sortDir, setSortDir] = useState('desc');
+      const [page, setPage] = useState(1);
+      const PAGE_SIZE = 20;
+
+      // Vendor table state
+      const [vendorSearch, setVendorSearch] = useState('');
+      const [vendorRiskFilter, setVendorRiskFilter] = useState('ALL');
+      const [selectedVendor, setSelectedVendor] = useState(null);
+      const [vendorDetail, setVendorDetail] = useState(null);
+      const [vendorDetailLoading, setVendorDetailLoading] = useState(false);
+
+      // Transaction inspection drawer state
+      const [selectedRecord, setSelectedRecord] = useState(null);
+      const [drawerTab, setDrawerTab] = useState('analysis');
+      const [aiExplanation, setAiExplanation] = useState(null);
+      const [aiLoading, setAiLoading] = useState(false);
+      const [chatMessages, setChatMessages] = useState([]);
+      const [chatInput, setChatInput] = useState('');
+      const [chatSending, setChatSending] = useState(false);
+      const [similarCases, setSimilarCases] = useState([]);
+      const [similarLoading, setSimilarLoading] = useState(false);
+
+      // Investigator review decisions persisted in localStorage
+      const [decisions, setDecisions] = useState(() => {
+        try {
+          return JSON.parse(localStorage.getItem('ic_decisions') || '{}');
+        } catch {
+          return {};
+        }
+      });
+
+      // Toast notifications
+      const [toast, setToast] = useState(null);
+
+      // Semantic Search state
+      const [semanticQuery, setSemanticQuery] = useState('');
+      const [searchResults, setSearchResults] = useState(null);
+      const [searchLoading, setSearchLoading] = useState(false);
+
+      // Graph state
+      const graphContainerRef = useRef(null);
+      const networkRef = useRef(null);
+      const [graphDataRaw, setGraphDataRaw] = useState(null);
+      const [graphLoading, setGraphLoading] = useState(false);
+      const [graphFilter, setGraphFilter] = useState('all');
+      const [physicsEnabled, setPhysicsEnabled] = useState(true);
+      const [graphStats, setGraphStats] = useState({ nodes: 0, edges: 0 });
+
+      // Apply theme class to <html>
+      useEffect(() => {
+        const root = document.documentElement;
+        if (theme === 'dark') {
+          root.classList.add('dark');
+        } else {
+          root.classList.remove('dark');
+        }
+        try { localStorage.setItem('ic_theme', theme); } catch {}
+      }, [theme]);
+
+      // Escape key closes active drawer
+      useEffect(() => {
+        const onKeyDown = (e) => {
+          if (e.key === 'Escape') {
+            if (selectedRecord) setSelectedRecord(null);
+            else if (selectedVendor) setSelectedVendor(null);
+          }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+      }, [selectedRecord, selectedVendor]);
+
+      const showToast = useCallback((message, tone = 'neutral') => {
+        setToast({ message, tone });
+      }, []);
+
+      useEffect(() => {
+        if (!toast) return;
+        const timer = setTimeout(() => setToast(null), 3200);
+        return () => clearTimeout(timer);
+      }, [toast]);
+
+      // Initial data load
+      useEffect(() => {
+        setLoading(true);
+        Promise.all([
+          fetch('/api/risk-scores?limit=2000').then(r => {
+            if (!r.ok) throw new Error(`Risk scores API returned ${r.status}`);
+            return r.json();
+          }),
+          fetch('/api/vendors?limit=200').then(r => {
+            if (!r.ok) throw new Error(`Vendors API returned ${r.status}`);
+            return r.json();
+          }),
+        ])
+          .then(([riskData, vendorData]) => {
+            setRecords(riskData.records || []);
+            setSummary(riskData.summary || null);
+            setDataSource(riskData.data_source || 'offline_fallback');
+            setQdrantUrl(riskData.qdrant_url || '');
+            setVendors(vendorData.vendors || vendorData.profiles || []);
+            setVendorSummary(vendorData.summary || null);
+            setLoading(false);
+          })
+          .catch(err => {
+            console.error('Error loading initial data:', err);
+            setLoadError(err.message);
+            setLoading(false);
+          });
+      }, []);
+
+      // Fetch graph data once when switching to Graph tab
+      useEffect(() => {
+        if (activeTab !== 'graph' || graphDataRaw) return;
+        setGraphLoading(true);
+        fetch('/api/graph?limit=200')
+          .then(res => res.json())
+          .then(data => {
+            setGraphDataRaw(data);
+            setGraphLoading(false);
+          })
+          .catch(err => {
+            console.error('Error loading graph:', err);
+            setGraphLoading(false);
+          });
+      }, [activeTab, graphDataRaw]);
+
+      // Render Vis.js graph with dark network stage, hexagon vendors & amount-scaled nodes
+      useEffect(() => {
+        if (activeTab !== 'graph' || !graphDataRaw || !graphContainerRef.current || !window.vis) return;
+
+        const recordById = new Map(records.map(r => [String(r.id), r]));
+
+        const formatCompactAmount = (amt) => {
+          const n = Number(amt) || 0;
+          if (n >= 1000) return `$${(n / 1000).toFixed(1)}k`;
+          return `$${Math.round(n)}`;
+        };
+
+        // Filter nodes if needed
+        const keptTxIds = new Set();
+        const keptVendorIds = new Set();
+
+        const rawEdges = graphDataRaw.edges || [];
+        const rawNodes = graphDataRaw.nodes || [];
+
+        rawNodes.forEach(n => {
+          if (n.group !== 'vendor') {
+            const rec = recordById.get(String(n.id));
+            const isFlagged = rec ? (rec.flagged || rec.risk_score >= 45) : n.color === '#ef4444';
+            if (graphFilter === 'all' || isFlagged) {
+              keptTxIds.add(String(n.id));
+            }
+          }
+        });
+
+        const filteredEdges = rawEdges
+          .filter(e => keptTxIds.has(String(e.from)))
+          .map(e => {
+            keptVendorIds.add(String(e.to));
+            return {
+              ...e,
+              arrows: { to: { enabled: true, scaleFactor: 0.55 } },
+              color: { color: 'rgba(99, 102, 241, 0.42)', highlight: '#818cf8', hover: '#a5b4fc' },
+              width: 1.5,
+            };
+          });
+
+        const styledNodes = rawNodes
+          .filter(n => n.group === 'vendor' ? keptVendorIds.has(String(n.id)) : keptTxIds.has(String(n.id)))
+          .map(n => {
+            const { group: _visGroup, ...rest } = n;
+            if (n.group === 'vendor') {
+              return {
+                ...rest,
+                shape: 'hexagon',
+                size: 26,
+                borderWidth: 2,
+                color: {
+                  background: '#6366f1',
+                  border: '#a5b4fc',
+                  highlight: { background: '#818cf8', border: '#e0e7ff' },
+                  hover: { background: '#818cf8', border: '#e0e7ff' },
+                },
+                font: { color: '#f8fafc', face: 'Inter', size: 12, bold: true },
+              };
+            }
+            const rec = recordById.get(String(n.id));
+            const tier = rec ? getRiskTier(rec.risk_score, rec.flagged) : (n.color === '#ef4444' ? 'high' : n.color === '#f59e0b' ? 'medium' : 'low');
+            const colors = {
+              high: { background: '#ef4444', border: '#fca5a5' },
+              medium: { background: '#f59e0b', border: '#fcd34d' },
+              low: { background: '#22c55e', border: '#86efac' },
+            };
+            const amt = rec ? getRecordAmount(rec.data) : n.value;
+            return {
+              ...rest,
+              shape: 'dot',
+              value: Math.max(1, Number(amt) || 1),
+              label: `TX\n${formatCompactAmount(amt)}`,
+              borderWidth: 2,
+              color: {
+                background: colors[tier].background,
+                border: colors[tier].border,
+                highlight: { background: colors[tier].background, border: '#ffffff' },
+                hover: { background: colors[tier].background, border: '#ffffff' },
+              },
+              font: { color: '#f8fafc', face: 'Inter', size: 11 },
+            };
+          });
+
+        setGraphStats({ nodes: styledNodes.length, edges: filteredEdges.length });
+
+        const options = {
+          nodes: {
+            font: { color: '#f8fafc', face: 'Inter', size: 12 },
+            borderWidth: 2,
+            shadow: { enabled: true, color: 'rgba(0, 0, 0, 0.45)', size: 10, x: 0, y: 2 },
+            scaling: {
+              min: 10,
+              max: 26,
+              label: { enabled: false },
+            },
+          },
+          edges: {
+            width: 1.5,
+            color: { color: 'rgba(99, 102, 241, 0.42)', highlight: '#818cf8' },
+            smooth: { type: 'continuous' },
+          },
+          physics: {
+            enabled: physicsEnabled,
+            stabilization: false,
+            barnesHut: {
+              gravitationalConstant: -8000,
+              springConstant: 0.04,
+              springLength: 95,
+            },
+          },
+          interaction: { hover: true, tooltipDelay: 180 },
+        };
+
+        const network = new vis.Network(
+          graphContainerRef.current,
+          { nodes: styledNodes, edges: filteredEdges },
+          options
+        );
+        networkRef.current = network;
+
+        network.on('click', (params) => {
+          if (params.nodes.length > 0) {
+            const nodeId = String(params.nodes[0]);
+            if (nodeId.startsWith('vendor_')) {
+              const vid = nodeId.replace('vendor_', '');
+              const vObj = vendors.find(v => String(v.vendor_id) === vid);
+              if (vObj) openVendorDrawer(vObj);
+            } else {
+              const rec = recordById.get(nodeId);
+              if (rec) openRecordDrawer(rec);
+            }
+          }
+        });
+
+        return () => {
+          network.destroy();
+          networkRef.current = null;
+        };
+      }, [activeTab, graphDataRaw, graphFilter, records, vendors]);
+
+      const togglePhysics = () => {
+        const next = !physicsEnabled;
+        setPhysicsEnabled(next);
+        if (networkRef.current) {
+          networkRef.current.setOptions({ physics: { enabled: next } });
+        }
+      };
+
+      const fitGraph = () => {
+        if (networkRef.current) {
+          networkRef.current.fit({ animation: { duration: 300, easingFunction: 'easeInOutQuad' } });
+        }
+      };
+
+      // Reset overview page when filter/search changes
+      useEffect(() => {
+        setPage(1);
+      }, [activeFilter, searchQuery, sortField, sortDir]);
+
+      // Derived metrics & filtered lists
+      const spendAtRisk = useMemo(() => {
+        return records
+          .filter(r => r.flagged || r.risk_score >= 45)
+          .reduce((sum, r) => sum + getRecordAmount(r.data), 0);
+      }, [records]);
+
+      const filteredRecords = useMemo(() => {
+        const q = searchQuery.trim().toLowerCase();
+        const list = records.filter(r => {
+          if (activeFilter === 'flagged' && !r.flagged) return false;
+          if (activeFilter === 'high' && r.risk_score < 45) return false;
+          if (activeFilter === 'medium' && (r.risk_score < 20 || r.risk_score >= 45)) return false;
+          if (activeFilter === 'low' && r.risk_score >= 20) return false;
+
+          if (q) {
+            const hay = [
+              r.id,
+              r.data?.invoice_number,
+              r.data?.vendor_name,
+              `vendor ${r.data?.vendor_id ?? ''}`,
+              r.data?.description,
+              r.data?.items,
+              ...(r.risk_factors || []),
+            ]
+              .filter(Boolean)
+              .join(' ')
+              .toLowerCase();
+            return hay.includes(q);
+          }
+          return true;
+        });
+
+        const dir = sortDir === 'asc' ? 1 : -1;
+        return [...list].sort((a, b) => {
+          if (sortField === 'amount') {
+            return (getRecordAmount(a.data) - getRecordAmount(b.data)) * dir;
+          }
+          if (sortField === 'date') {
+            const da = String(a.data?.date || a.data?.invoice_date || '');
+            const db = String(b.data?.date || b.data?.invoice_date || '');
+            return da.localeCompare(db) * dir;
+          }
+          return (a.risk_score - b.risk_score) * dir;
+        });
+      }, [records, activeFilter, searchQuery, sortField, sortDir]);
+
+      const totalPages = Math.max(1, Math.ceil(filteredRecords.length / PAGE_SIZE));
+      const pagedRecords = useMemo(() => {
+        const start = (page - 1) * PAGE_SIZE;
+        return filteredRecords.slice(start, start + PAGE_SIZE);
+      }, [filteredRecords, page]);
+
+      const filteredVendors = useMemo(() => {
+        const q = vendorSearch.trim().toLowerCase();
+        return vendors.filter(v => {
+          if (vendorRiskFilter !== 'ALL' && v.risk_level !== vendorRiskFilter) return false;
+          if (q) {
+            const hay = `${v.vendor_name || ''} ${v.vendor_id || ''} ${(v.risk_factors || []).join(' ')}`.toLowerCase();
+            return hay.includes(q);
+          }
+          return true;
+        });
+      }, [vendors, vendorSearch, vendorRiskFilter]);
+
+      const handleSort = (field) => {
+        if (sortField === field) {
+          setSortDir(prev => (prev === 'desc' ? 'asc' : 'desc'));
+        } else {
+          setSortField(field);
+          setSortDir('desc');
+        }
+      };
+
+      // Drawer actions
+      const openRecordDrawer = (record) => {
+        setSelectedVendor(null);
+        setSelectedRecord(record);
+        setDrawerTab('analysis');
+        setChatMessages([]);
+        setChatInput('');
+        setSimilarCases([]);
+        setAiExplanation(null);
+        fetchAiExplanation(record.id);
+      };
+
+      const openVendorDrawer = (vendor) => {
+        setSelectedRecord(null);
+        setSelectedVendor(vendor);
+        setVendorDetail(null);
+        setVendorDetailLoading(true);
+        fetch(`/api/vendors/${encodeURIComponent(vendor.vendor_id)}`)
+          .then(res => res.json())
+          .then(data => {
+            setVendorDetail(data);
+            setVendorDetailLoading(false);
+          })
+          .catch(() => setVendorDetailLoading(false));
+      };
+
+      const fetchAiExplanation = (id) => {
+        setAiLoading(true);
+        fetch(`/api/explain/${encodeURIComponent(id)}`)
+          .then(res => res.json())
+          .then(data => {
+            setAiExplanation(data);
+            setAiLoading(false);
+          })
+          .catch(err => {
+            setAiExplanation({ error: String(err) });
+            setAiLoading(false);
+          });
+      };
+
+      const fetchSimilarCases = (id) => {
+        setSimilarLoading(true);
+        fetch(`/api/investigate/${encodeURIComponent(id)}`)
+          .then(res => res.json())
+          .then(data => {
+            setSimilarCases(data.similar || []);
+            setSimilarLoading(false);
+          })
+          .catch(() => setSimilarLoading(false));
+      };
+
+      const handleSendChat = (overrideText) => {
+        const msg = (overrideText ?? chatInput).trim();
+        if (!msg || chatSending) return;
+        const contextStr = aiExplanation?.context || JSON.stringify(selectedRecord?.data || {}, null, 2);
+
+        setChatMessages(prev => [...prev, { role: 'user', content: msg }]);
+        if (!overrideText) setChatInput('');
+        setChatSending(true);
+
+        fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: msg, context: contextStr }),
+        })
+          .then(res => res.json())
+          .then(data => {
+            setChatMessages(prev => [...prev, { role: 'assistant', content: data.response || 'No response received.' }]);
+            setChatSending(false);
+          })
+          .catch(err => {
+            setChatMessages(prev => [...prev, { role: 'assistant', content: `Unable to reach copilot: ${err}` }]);
+            setChatSending(false);
+          });
+      };
+
+      const setReviewDecision = (recordId, status) => {
+        const next = { ...decisions, [recordId]: status };
+        setDecisions(next);
+        try { localStorage.setItem('ic_decisions', JSON.stringify(next)); } catch {}
+        showToast(
+          status === 'cleared'
+            ? `Invoice ${recordId} marked as cleared.`
+            : `Invoice ${recordId} escalated for compliance review.`,
+          status === 'cleared' ? 'success' : 'warning'
+        );
+      };
+
+      const runSemanticSearch = (queryStr) => {
+        const q = (queryStr ?? semanticQuery).trim();
+        if (!q) return;
+        setSearchLoading(true);
+        fetch(`/api/search?q=${encodeURIComponent(q)}`)
+          .then(res => res.json())
+          .then(data => {
+            setSearchResults(data);
+            setSearchLoading(false);
+          })
+          .catch(() => setSearchLoading(false));
+      };
+
+      const handleSemanticSubmit = (e) => {
+        e.preventDefault();
+        runSemanticSearch(semanticQuery);
+      };
+
+      const navItems = [
+        { id: 'overview', label: 'Overview', icon: 'overview' },
+        { id: 'vendors', label: 'Vendors', icon: 'building', count: vendors.length || null },
+        { id: 'graph', label: 'Graph', icon: 'network' },
+        { id: 'search', label: 'Search', icon: 'search' },
+      ];
+
+      const totalTx = summary?.total_transactions || records.length || 0;
+      const highCount = summary?.high_risk ?? 0;
+      const medCount = summary?.medium_risk ?? 0;
+      const lowCount = summary?.low_risk ?? 0;
+
+      const isExplanationOffline =
+        aiExplanation?.explanation &&
+        (aiExplanation.explanation.startsWith('Remote LLM error') ||
+          aiExplanation.explanation.startsWith('LLM unavailable') ||
+          aiExplanation.explanation.startsWith('No local LLM loaded'));
+
+      return (
+        <div className="min-h-screen flex flex-col bg-canvas text-ink">
+          {/* Top Navigation Bar */}
+          <header className="sticky top-0 z-30 bg-surface border-b border-line">
+            <div className="max-w-[1440px] mx-auto px-6 h-14 flex items-center justify-between gap-6">
+              {/* Brand */}
+              <div className="flex items-center gap-6">
+                <button
+                  onClick={() => setActiveTab('overview')}
+                  className="flex items-center gap-2.5 text-left focus:outline-none">
+                  <div className="w-7 h-7 rounded-md bg-ink text-surface flex items-center justify-center">
+                    <Icon name="logo" className="w-4 h-4" />
+                  </div>
+                  <div className="flex items-baseline gap-2">
+                    <span className="font-semibold text-sm tracking-tight text-ink">Investigator Copilot</span>
+                    <span className="hidden sm:inline text-xs text-ink-muted">Procurement Audit</span>
+                  </div>
+                </button>
+
+                {/* Primary Navigation */}
+                <nav className="flex items-center gap-1" aria-label="Primary">
+                  {navItems.map(item => {
+                    const active = activeTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        onClick={() => setActiveTab(item.id)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                          active
+                            ? 'bg-subtle text-ink'
+                            : 'text-ink-secondary hover:text-ink hover:bg-subtle/60'
+                        }`}>
+                        <Icon name={item.icon} className="w-3.5 h-3.5" />
+                        <span>{item.label}</span>
+                        {item.count ? (
+                          <span className="ml-0.5 text-[11px] tabular-nums text-ink-muted">{item.count}</span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </nav>
+              </div>
+
+              {/* Right Utility Controls */}
+              <div className="flex items-center gap-3">
+                <div
+                  className="hidden lg:flex items-center gap-2 text-xs text-ink-muted pr-3 border-r border-line tabular-nums"
+                  title={
+                    dataSource === 'qdrant' || dataSource === 'qdrant_local'
+                      ? `Connected to Qdrant (${qdrantUrl})`
+                      : `Qdrant unreachable (${qdrantUrl || 'http://localhost:6333'}) — using local demo dataset`
+                  }>
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      loadError
+                        ? 'bg-red-500'
+                        : dataSource === 'qdrant' || dataSource === 'qdrant_local'
+                        ? 'bg-emerald-500'
+                        : 'bg-amber-500'
+                    }`}
+                  />
+                  <span>
+                    {loading
+                      ? 'Loading...'
+                      : dataSource === 'qdrant'
+                      ? `Qdrant · ${totalTx.toLocaleString()} invoices`
+                      : dataSource === 'qdrant_local'
+                      ? `Qdrant Local · ${totalTx.toLocaleString()} invoices`
+                      : `Demo mode · ${totalTx.toLocaleString()} invoices`}
+                  </span>
+                </div>
+
+                <a
+                  href="/docs"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium text-ink-secondary hover:text-ink hover:bg-subtle transition-colors">
+                  <span>API Docs</span>
+                  <Icon name="external" className="w-3 h-3" />
+                </a>
+
+                <button
+                  onClick={() => setTheme(t => (t === 'dark' ? 'light' : 'dark'))}
+                  title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+                  aria-label="Toggle color theme"
+                  className="p-1.5 rounded-md border border-line text-ink-secondary hover:text-ink hover:bg-subtle transition-colors">
+                  <Icon name={theme === 'dark' ? 'sun' : 'moon'} className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          </header>
+
+          {/* Main Content Area */}
+          <main className="flex-1 max-w-[1440px] w-full mx-auto px-6 py-6 space-y-6">
+            {loadError && (
+              <div className="panel p-4 border-red-300 dark:border-red-500/40 bg-red-50/70 dark:bg-red-500/10 flex items-center gap-3 text-sm text-red-700 dark:text-red-300">
+                <Icon name="alertCircle" className="w-4 h-4 shrink-0" />
+                <span>Could not load audit data from the backend API ({loadError}). Verify that the FastAPI server is running.</span>
+              </div>
+            )}
+
+            {/* ==================== OVERVIEW TAB ==================== */}
+            {activeTab === 'overview' && (
+              <div className="space-y-6">
+                {/* Page Header */}
+                <div className="flex flex-wrap items-end justify-between gap-4">
+                  <div>
+                    <h1 className="text-lg font-semibold tracking-tight text-ink">Post-Payment Audit Overview</h1>
+                    <p className="text-xs text-ink-secondary mt-0.5">
+                      Multi-signal risk scoring across procurement invoices. Flag threshold set at 45/100.
+                    </p>
+                  </div>
+                  <div className="text-xs text-ink-muted tabular-nums">
+                    {Object.keys(decisions).length > 0 && (
+                      <span>{Object.keys(decisions).length} reviewed in this session</span>
+                    )}
+                  </div>
+                </div>
+
+                {/* KPI Strip */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div className="panel p-4">
+                    <p className="text-xs font-medium text-ink-secondary">Total Invoices</p>
+                    <p className="text-2xl font-semibold tracking-tight text-ink mt-1.5 tabular-nums">
+                      {loading ? '—' : totalTx.toLocaleString()}
+                    </p>
+                    <p className="text-xs text-ink-muted mt-2">Full scored dataset</p>
+                  </div>
+
+                  <div className="panel p-4">
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-medium text-ink-secondary">Flagged for Review</p>
+                      <span className="text-xs font-medium text-red-600 dark:text-red-400 tabular-nums">
+                        {summary ? `${summary.flag_rate}%` : '—'}
+                      </span>
+                    </div>
+                    <p className="text-2xl font-semibold tracking-tight text-ink mt-1.5 tabular-nums">
+                      {loading ? '—' : (summary?.flagged_for_review ?? 0).toLocaleString()}
+                    </p>
+                    <p className="text-xs text-ink-muted mt-2">Score &ge; 45 requiring manual audit</p>
+                  </div>
+
+                  <div className="panel p-4">
+                    <p className="text-xs font-medium text-ink-secondary">Exposure Under Review</p>
+                    <p className="text-2xl font-semibold tracking-tight text-ink mt-1.5 tabular-nums">
+                      {loading ? '—' : formatCurrency(spendAtRisk)}
+                    </p>
+                    <p className="text-xs text-ink-muted mt-2">Aggregate value of flagged invoices</p>
+                  </div>
+
+                  <div className="panel p-4">
+                    <p className="text-xs font-medium text-ink-secondary">Auto-Cleared</p>
+                    <p className="text-2xl font-semibold tracking-tight text-ink mt-1.5 tabular-nums">
+                      {loading ? '—' : lowCount.toLocaleString()}
+                    </p>
+                    <p className="text-xs text-ink-muted mt-2">Low-risk invoices (score &lt; 20)</p>
+                  </div>
+                </div>
+
+                {/* Risk Distribution Bar (Compact & Accurate 3-Tier Breakdown) */}
+                <div className="panel p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <h2 className="text-xs font-semibold text-ink">Risk Score Distribution</h2>
+                    <div className="flex flex-wrap items-center gap-5 text-xs tabular-nums">
+                      <span className="inline-flex items-center gap-1.5 text-ink-secondary">
+                        <span className="w-2 h-2 rounded-sm bg-red-600 dark:bg-red-500" />
+                        High (&ge;45): <strong className="font-medium text-ink">{highCount.toLocaleString()}</strong>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 text-ink-secondary">
+                        <span className="w-2 h-2 rounded-sm bg-amber-500" />
+                        Medium (20–44): <strong className="font-medium text-ink">{medCount.toLocaleString()}</strong>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 text-ink-secondary">
+                        <span className="w-2 h-2 rounded-sm bg-emerald-600 dark:bg-emerald-500" />
+                        Low (&lt;20): <strong className="font-medium text-ink">{lowCount.toLocaleString()}</strong>
+                      </span>
+                    </div>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-subtle overflow-hidden flex">
+                    {totalTx > 0 && (
+                      <>
+                        <div
+                          className="h-full bg-red-600 dark:bg-red-500 transition-all"
+                          style={{ width: `${(highCount / totalTx) * 100}%` }}
+                          title={`High Risk: ${highCount}`}
+                        />
+                        <div
+                          className="h-full bg-amber-500 transition-all"
+                          style={{ width: `${(medCount / totalTx) * 100}%` }}
+                          title={`Medium Risk: ${medCount}`}
+                        />
+                        <div
+                          className="h-full bg-emerald-600 dark:bg-emerald-500 transition-all"
+                          style={{ width: `${(lowCount / totalTx) * 100}%` }}
+                          title={`Low Risk: ${lowCount}`}
+                        />
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {/* Transactions Review Queue Table */}
+                <div className="panel overflow-hidden">
+                  {/* Table Toolbar */}
+                  <div className="px-5 py-3.5 border-b border-line flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-1 bg-subtle p-1 rounded-md">
+                      {[
+                        { id: 'flagged', label: 'Flagged', count: summary?.flagged_for_review },
+                        { id: 'all', label: 'All', count: totalTx },
+                        { id: 'high', label: 'High', count: highCount },
+                        { id: 'medium', label: 'Medium', count: medCount },
+                        { id: 'low', label: 'Low', count: lowCount },
+                      ].map(tab => (
+                        <button
+                          key={tab.id}
+                          onClick={() => setActiveFilter(tab.id)}
+                          className={`px-2.5 py-1 rounded text-xs font-medium transition-colors tabular-nums ${
+                            activeFilter === tab.id
+                              ? 'bg-surface text-ink shadow-sm'
+                              : 'text-ink-secondary hover:text-ink'
+                          }`}>
+                          {tab.label}
+                          {tab.count !== undefined && (
+                            <span className="ml-1.5 text-[11px] text-ink-muted">{tab.count}</span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="relative w-full sm:w-72">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted pointer-events-none">
+                        <Icon name="search" className="w-3.5 h-3.5" />
+                      </span>
+                      <input
+                        type="text"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder="Filter by invoice, vendor, or signal..."
+                        className="w-full pl-8 pr-3 py-1.5 text-xs rounded-md bg-canvas border border-line text-ink placeholder:text-ink-muted focus:outline-none focus:border-accent transition-colors"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Table Body */}
+                  {loading ? (
+                    <SkeletonRows count={8} cols={6} />
+                  ) : filteredRecords.length === 0 ? (
+                    <div className="py-14 text-center">
+                      <p className="text-sm font-medium text-ink">No matching invoices</p>
+                      <p className="text-xs text-ink-muted mt-1">Adjust your filter or search terms to see more records.</p>
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="border-b border-line bg-subtle/40 text-xs font-medium text-ink-secondary">
+                            <th className="py-2.5 px-5 w-24">
+                              <button onClick={() => handleSort('risk_score')} className="inline-flex items-center gap-1 hover:text-ink">
+                                Score
+                                <Icon name="arrowUpDown" className="w-3 h-3 text-ink-muted" />
+                              </button>
+                            </th>
+                            <th className="py-2.5 px-4">Invoice &amp; Vendor</th>
+                            <th className="py-2.5 px-4">Description</th>
+                            <th className="py-2.5 px-4">Signals</th>
+                            <th className="py-2.5 px-4 text-right">
+                              <button onClick={() => handleSort('amount')} className="inline-flex items-center gap-1 hover:text-ink">
+                                Amount
+                                <Icon name="arrowUpDown" className="w-3 h-3 text-ink-muted" />
+                              </button>
+                            </th>
+                            <th className="py-2.5 px-4 text-right">
+                              <button onClick={() => handleSort('date')} className="inline-flex items-center gap-1 hover:text-ink">
+                                Date
+                                <Icon name="arrowUpDown" className="w-3 h-3 text-ink-muted" />
+                              </button>
+                            </th>
+                            <th className="py-2.5 px-5 text-right">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-line text-xs">
+                          {pagedRecords.map(r => {
+                            const tier = getRiskTier(r.risk_score, r.flagged);
+                            const scoreColor =
+                              tier === 'high'
+                                ? 'text-red-600 dark:text-red-400'
+                                : tier === 'medium'
+                                ? 'text-amber-600 dark:text-amber-400'
+                                : 'text-emerald-600 dark:text-emerald-400';
+                            const decision = decisions[r.id];
+                            const desc = r.data?.description || r.data?.items || '—';
+
+                            return (
+                              <tr
+                                key={r.id}
+                                onClick={() => openRecordDrawer(r)}
+                                className="hover:bg-subtle/60 cursor-pointer transition-colors">
+                                <td className="py-3 px-5">
+                                  <div className="flex items-center gap-2">
+                                    <span className={`font-mono font-semibold tabular-nums ${scoreColor}`}>
+                                      {r.risk_score}
+                                    </span>
+                                    <div className="w-10 h-1.5 rounded-full bg-subtle overflow-hidden">
+                                      <div
+                                        className={`h-full rounded-full ${
+                                          tier === 'high'
+                                            ? 'bg-red-600 dark:bg-red-500'
+                                            : tier === 'medium'
+                                            ? 'bg-amber-500'
+                                            : 'bg-emerald-600 dark:bg-emerald-500'
+                                        }`}
+                                        style={{ width: `${Math.min(100, r.risk_score)}%` }}
+                                      />
+                                    </div>
+                                  </div>
+                                </td>
+                                <td className="py-3 px-4">
+                                  <div className="font-mono font-medium text-ink">{getRecordId(r)}</div>
+                                  <div className="text-ink-muted mt-0.5">
+                                    {r.data?.vendor_name || `Vendor #${r.data?.vendor_id ?? '?'}`}
+                                  </div>
+                                </td>
+                                <td className="py-3 px-4 max-w-xs">
+                                  <p className="text-ink-secondary truncate" title={desc}>{desc}</p>
+                                </td>
+                                <td className="py-3 px-4">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    {(r.risk_factors || []).length === 0 ? (
+                                      <span className="text-ink-muted">None</span>
+                                    ) : (
+                                      <>
+                                        {r.risk_factors.slice(0, 2).map(f => (
+                                          <FactorTag key={f} factor={f} />
+                                        ))}
+                                        {r.risk_factors.length > 2 && (
+                                          <span className="text-[11px] text-ink-muted tabular-nums">
+                                            +{r.risk_factors.length - 2}
+                                          </span>
+                                        )}
+                                      </>
+                                    )}
+                                  </div>
+                                </td>
+                                <td className="py-3 px-4 text-right font-mono font-medium text-ink tabular-nums whitespace-nowrap">
+                                  {formatCurrency(getRecordAmount(r.data), 2)}
+                                </td>
+                                <td className="py-3 px-4 text-right font-mono text-ink-muted tabular-nums whitespace-nowrap">
+                                  {r.data?.date || r.data?.invoice_date || '—'}
+                                </td>
+                                <td className="py-3 px-5 text-right whitespace-nowrap">
+                                  {decision ? (
+                                    <DecisionBadge decision={decision} />
+                                  ) : (
+                                    <RiskBadge score={r.risk_score} flagged={r.flagged} compact />
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {/* Pagination Footer */}
+                  {!loading && filteredRecords.length > 0 && (
+                    <div className="px-5 py-3 border-t border-line flex items-center justify-between text-xs text-ink-secondary">
+                      <span className="tabular-nums">
+                        Showing {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, filteredRecords.length)} of{' '}
+                        {filteredRecords.length.toLocaleString()} invoices
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          onClick={() => setPage(p => Math.max(1, p - 1))}
+                          disabled={page === 1}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-line bg-surface hover:bg-subtle disabled:opacity-40 disabled:pointer-events-none transition-colors">
+                          <Icon name="chevronLeft" className="w-3.5 h-3.5" />
+                          Previous
+                        </button>
+                        <span className="px-2 text-ink-muted tabular-nums">
+                          {page} / {totalPages}
+                        </span>
+                        <button
+                          onClick={() => setPage(p => Math.min(totalPages, p + 1))}
+                          disabled={page === totalPages}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-line bg-surface hover:bg-subtle disabled:opacity-40 disabled:pointer-events-none transition-colors">
+                          Next
+                          <Icon name="chevronRight" className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* ==================== VENDORS TAB ==================== */}
+            {activeTab === 'vendors' && (
+              <div className="space-y-6">
+                <div className="flex flex-wrap items-end justify-between gap-4">
+                  <div>
+                    <h1 className="text-lg font-semibold tracking-tight text-ink">Vendor Risk Profiles</h1>
+                    <p className="text-xs text-ink-secondary mt-0.5">
+                      Aggregated anomaly frequency, peak severity, and spend exposure per supplier. Select any row to inspect transactions.
+                    </p>
+                  </div>
+                  {vendorSummary && (
+                    <div className="flex items-center gap-4 text-xs tabular-nums">
+                      <div className="px-3 py-1.5 rounded-md bg-surface border border-line">
+                        <span className="text-ink-muted">Vendors: </span>
+                        <span className="font-semibold text-ink">{vendorSummary.total_vendors}</span>
+                      </div>
+                      <div className="px-3 py-1.5 rounded-md bg-surface border border-line">
+                        <span className="text-ink-muted">Total Spend: </span>
+                        <span className="font-semibold text-ink">{formatCurrency(vendorSummary.total_spend)}</span>
+                      </div>
+                      <div className="px-3 py-1.5 rounded-md bg-surface border border-line">
+                        <span className="text-ink-muted">High-Risk Vendors: </span>
+                        <span className="font-semibold text-red-600 dark:text-red-400">{vendorSummary.high_risk_vendors}</span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="panel overflow-hidden">
+                  <div className="px-5 py-3.5 border-b border-line flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-1 bg-subtle p-1 rounded-md">
+                      {['ALL', 'HIGH', 'MEDIUM', 'LOW'].map(lvl => (
+                        <button
+                          key={lvl}
+                          onClick={() => setVendorRiskFilter(lvl)}
+                          className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
+                            vendorRiskFilter === lvl
+                              ? 'bg-surface text-ink shadow-sm'
+                              : 'text-ink-secondary hover:text-ink'
+                          }`}>
+                          {lvl === 'ALL' ? 'All Vendors' : lvl.charAt(0) + lvl.slice(1).toLowerCase()}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="relative w-full sm:w-72">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted pointer-events-none">
+                        <Icon name="search" className="w-3.5 h-3.5" />
+                      </span>
+                      <input
+                        type="text"
+                        value={vendorSearch}
+                        onChange={(e) => setVendorSearch(e.target.value)}
+                        placeholder="Search vendor name or ID..."
+                        className="w-full pl-8 pr-3 py-1.5 text-xs rounded-md bg-canvas border border-line text-ink placeholder:text-ink-muted focus:outline-none focus:border-accent transition-colors"
+                      />
+                    </div>
+                  </div>
+
+                  {loading ? (
+                    <SkeletonRows count={6} cols={7} />
+                  ) : filteredVendors.length === 0 ? (
+                    <div className="py-14 text-center">
+                      <p className="text-sm font-medium text-ink">No matching vendors</p>
+                      <p className="text-xs text-ink-muted mt-1">Try broadening your risk filter or search query.</p>
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="border-b border-line bg-subtle/40 text-xs font-medium text-ink-secondary">
+                            <th className="py-2.5 px-5">Vendor</th>
+                            <th className="py-2.5 px-4">Risk Tier</th>
+                            <th className="py-2.5 px-4">Risk Score</th>
+                            <th className="py-2.5 px-4 text-right">Total Spend</th>
+                            <th className="py-2.5 px-4 text-right">Invoices</th>
+                            <th className="py-2.5 px-4 text-right">Anomaly Rate</th>
+                            <th className="py-2.5 px-4 text-right">Flagged</th>
+                            <th className="py-2.5 px-5">Primary Signals</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-line text-xs">
+                          {filteredVendors.map(v => {
+                            const tier = v.risk_level === 'HIGH' ? 'high' : v.risk_level === 'MEDIUM' ? 'medium' : 'low';
+                            return (
+                              <tr
+                                key={v.vendor_id}
+                                onClick={() => openVendorDrawer(v)}
+                                className="hover:bg-subtle/60 cursor-pointer transition-colors">
+                                <td className="py-3 px-5">
+                                  <div className="font-medium text-ink">{v.vendor_name || `Vendor #${v.vendor_id}`}</div>
+                                  <div className="font-mono text-[11px] text-ink-muted mt-0.5">ID #{v.vendor_id}</div>
+                                </td>
+                                <td className="py-3 px-4">
+                                  <RiskBadge score={v.vendor_risk_score} flagged={v.risk_level === 'HIGH'} compact />
+                                </td>
+                                <td className="py-3 px-4">
+                                  <div className="flex items-center gap-2.5">
+                                    <div className="w-16 h-1.5 bg-subtle rounded-full overflow-hidden">
+                                      <div
+                                        className={`h-full rounded-full ${
+                                          tier === 'high'
+                                            ? 'bg-red-600 dark:bg-red-500'
+                                            : tier === 'medium'
+                                            ? 'bg-amber-500'
+                                            : 'bg-emerald-600 dark:bg-emerald-500'
+                                        }`}
+                                        style={{ width: `${v.vendor_risk_score}%` }}
+                                      />
+                                    </div>
+                                    <span className="font-mono font-semibold text-ink tabular-nums">
+                                      {v.vendor_risk_score}
+                                    </span>
+                                  </div>
+                                </td>
+                                <td className="py-3 px-4 text-right font-mono font-medium text-ink tabular-nums">
+                                  {formatCurrency(v.metrics.total_spend)}
+                                </td>
+                                <td className="py-3 px-4 text-right font-mono text-ink-secondary tabular-nums">
+                                  {v.metrics.transaction_count}
+                                </td>
+                                <td className="py-3 px-4 text-right font-mono font-medium text-ink tabular-nums">
+                                  {(v.metrics.anomaly_rate * 100).toFixed(1)}%
+                                </td>
+                                <td className="py-3 px-4 text-right font-mono text-red-600 dark:text-red-400 font-medium tabular-nums">
+                                  {v.metrics.flagged_transactions}
+                                </td>
+                                <td className="py-3 px-5">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    {(v.risk_factors || []).slice(0, 2).map(f => (
+                                      <FactorTag key={f} factor={f} />
+                                    ))}
+                                    {(v.risk_factors || []).length > 2 && (
+                                      <span className="text-[11px] text-ink-muted">+{v.risk_factors.length - 2}</span>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* ==================== GRAPH TAB ==================== */}
+            {activeTab === 'graph' && (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-end justify-between gap-4">
+                  <div>
+                    <h1 className="text-lg font-semibold tracking-tight text-ink">Transaction–Vendor Network</h1>
+                    <p className="text-xs text-ink-secondary mt-0.5">
+                      Explore links between suppliers and scored invoices. Click any node to open its audit panel.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center gap-1 bg-subtle p-1 rounded-md border border-line">
+                      <button
+                        onClick={() => setGraphFilter('all')}
+                        className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
+                          graphFilter === 'all' ? 'bg-surface text-ink shadow-sm' : 'text-ink-secondary hover:text-ink'
+                        }`}>
+                        All Sampled (200)
+                      </button>
+                      <button
+                        onClick={() => setGraphFilter('flagged')}
+                        className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
+                          graphFilter === 'flagged' ? 'bg-surface text-ink shadow-sm' : 'text-ink-secondary hover:text-ink'
+                        }`}>
+                        Flagged Only
+                      </button>
+                    </div>
+
+                    <button
+                      onClick={fitGraph}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium bg-surface border border-line text-ink-secondary hover:text-ink hover:bg-subtle transition-colors">
+                      <Icon name="maximize" className="w-3.5 h-3.5" />
+                      Fit View
+                    </button>
+
+                    <button
+                      onClick={togglePhysics}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium bg-surface border border-line text-ink-secondary hover:text-ink hover:bg-subtle transition-colors">
+                      <Icon name={physicsEnabled ? 'pause' : 'play'} className="w-3.5 h-3.5" />
+                      {physicsEnabled ? 'Freeze Layout' : 'Resume Layout'}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="panel overflow-hidden">
+                  {/* Legend & Graph Metrics Bar */}
+                  <div className="px-4 py-2.5 border-b border-line bg-subtle/40 flex flex-wrap items-center justify-between gap-4 text-xs">
+                    <div className="flex flex-wrap items-center gap-4 text-ink-secondary">
+                      <span className="inline-flex items-center gap-1.5">
+                        <svg className="w-3.5 h-3.5 text-indigo-500" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                          <polygon points="12 2 21 7 21 17 12 22 3 17 3 7" />
+                        </svg>
+                        Vendor
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="w-2.5 h-2.5 rounded-full bg-red-500" />
+                        High Risk (&ge;45)
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
+                        Medium (20–44)
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="w-2.5 h-2.5 rounded-full bg-green-500" />
+                        Low (&lt;20)
+                      </span>
+                      <span className="hidden sm:inline text-ink-muted">· Node size reflects invoice amount</span>
+                    </div>
+                    <div className="text-ink-muted tabular-nums">
+                      {graphLoading ? 'Building graph...' : `${graphStats.nodes} nodes · ${graphStats.edges} edges`}
+                    </div>
+                  </div>
+
+                  <div
+                    className="relative w-full h-[650px]"
+                    style={{
+                      backgroundColor: '#0b0f19',
+                      backgroundImage: 'radial-gradient(rgba(148, 163, 184, 0.14) 1px, transparent 1px)',
+                      backgroundSize: '24px 24px',
+                    }}>
+                    {graphLoading && (
+                      <div className="absolute inset-0 flex items-center justify-center text-xs text-slate-400">
+                        Loading relationship topology...
+                      </div>
+                    )}
+                    <div ref={graphContainerRef} className="w-full h-full" />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* ==================== SEARCH TAB ==================== */}
+            {activeTab === 'search' && (
+              <div className="max-w-4xl mx-auto space-y-6">
+                <div>
+                  <h1 className="text-lg font-semibold tracking-tight text-ink">Semantic Invoice Search</h1>
+                  <p className="text-xs text-ink-secondary mt-0.5">
+                    Search across invoice descriptions, vendors, and risk factors using hybrid vector and keyword ranking.
+                  </p>
+                </div>
+
+                <div className="panel p-5 space-y-4">
+                  <form onSubmit={handleSemanticSubmit} className="flex flex-col sm:flex-row gap-2.5">
+                    <div className="relative flex-1">
+                      <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-muted pointer-events-none">
+                        <Icon name="search" className="w-4 h-4" />
+                      </span>
+                      <input
+                        type="text"
+                        placeholder="Describe a pattern, e.g. unspecified consulting fees or urgent adjustment..."
+                        value={semanticQuery}
+                        onChange={(e) => setSemanticQuery(e.target.value)}
+                        className="w-full pl-10 pr-4 py-2.5 rounded-md bg-canvas border border-line text-sm text-ink placeholder:text-ink-muted focus:outline-none focus:border-accent transition-colors"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={searchLoading || !semanticQuery.trim()}
+                      className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-md bg-accent hover:bg-accent-hover text-white text-sm font-medium transition-colors disabled:opacity-50 disabled:pointer-events-none shrink-0">
+                      <Icon name="search" className="w-4 h-4" />
+                      {searchLoading ? 'Searching...' : 'Search'}
+                    </button>
+                  </form>
+
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="text-ink-muted">Examples:</span>
+                    {[
+                      'Vague Description',
+                      'Consulting services',
+                      'Emergency maintenance',
+                      'High Amount',
+                    ].map(preset => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => {
+                          setSemanticQuery(preset);
+                          runSemanticSearch(preset);
+                        }}
+                        className="px-2.5 py-1 rounded-md bg-subtle hover:bg-line/70 text-ink-secondary hover:text-ink transition-colors">
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {searchResults && (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between text-xs text-ink-secondary">
+                      <span className="tabular-nums">
+                        <strong className="font-semibold text-ink">
+                          {searchResults.results ? searchResults.results.length : 0}
+                        </strong>{' '}
+                        matching invoices
+                      </span>
+                      <span className="font-mono text-[11px] text-ink-muted tabular-nums">
+                        {searchResults.engine || 'hybrid'} · {searchResults.time_ms} ms
+                      </span>
+                    </div>
+
+                    {(searchResults.results || []).length === 0 ? (
+                      <div className="panel py-12 text-center">
+                        <p className="text-sm font-medium text-ink">No matching invoices found</p>
+                        <p className="text-xs text-ink-muted mt-1">Try broader keywords or one of the example queries above.</p>
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {searchResults.results.map((res, i) => {
+                          const matchedRec =
+                            res.record || records.find(r => String(r.id) === String(res.id));
+                          const vendorName =
+                            matchedRec?.data?.vendor_name ||
+                            (matchedRec?.data?.vendor_id ? `Vendor #${matchedRec.data.vendor_id}` : null);
+                          const amount = matchedRec ? getRecordAmount(matchedRec.data) : null;
+                          const desc = matchedRec?.data?.description || matchedRec?.data?.items || res.text;
+
+                          return (
+                            <div
+                              key={`${res.id}-${i}`}
+                              onClick={() => matchedRec && openRecordDrawer(matchedRec)}
+                              className="panel p-4 hover:border-line-strong cursor-pointer transition-colors group">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2.5">
+                                  <span className="font-mono text-xs font-semibold text-ink">
+                                    {matchedRec ? getRecordId(matchedRec) : res.id}
+                                  </span>
+                                  {vendorName && (
+                                    <span className="text-xs text-ink-secondary">{vendorName}</span>
+                                  )}
+                                  {matchedRec && (
+                                    <RiskBadge score={matchedRec.risk_score} flagged={matchedRec.flagged} compact />
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-3 text-xs tabular-nums">
+                                  {amount !== null && (
+                                    <span className="font-mono font-semibold text-ink">
+                                      {formatCurrency(amount, 2)}
+                                    </span>
+                                  )}
+                                  <span className="px-2 py-0.5 rounded bg-subtle text-ink-secondary font-mono text-[11px]">
+                                    Relevance {(Number(res.score || 0) * 100).toFixed(0)}%
+                                  </span>
+                                </div>
+                              </div>
+
+                              <p className="text-xs text-ink-secondary mt-2 leading-relaxed">{desc}</p>
+
+                              {matchedRec?.risk_factors?.length > 0 && (
+                                <div className="flex items-center justify-between gap-2 mt-3 pt-2.5 border-t border-line">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    {matchedRec.risk_factors.map(f => (
+                                      <FactorTag key={f} factor={f} />
+                                    ))}
+                                  </div>
+                                  <span className="inline-flex items-center gap-1 text-xs font-medium text-accent-text opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+                                    Inspect
+                                    <Icon name="chevronRight" className="w-3.5 h-3.5" />
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </main>
+
+          {/* ==================== TRANSACTION AUDIT SLIDE-OVER DRAWER ==================== */}
+          {selectedRecord && (
+            <div
+              className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-[2px]"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setSelectedRecord(null);
+              }}>
+              <aside
+                className="drawer-enter w-full max-w-2xl bg-surface border-l border-line h-full flex flex-col shadow-2xl"
+                role="dialog"
+                aria-modal="true"
+                aria-label="Invoice audit panel">
+                {/* Drawer Header */}
+                <div className="px-6 py-4 border-b border-line flex items-start justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2.5 flex-wrap">
+                      <h2 className="font-mono text-base font-semibold text-ink">
+                        {getRecordId(selectedRecord)}
+                      </h2>
+                      <RiskBadge score={selectedRecord.risk_score} flagged={selectedRecord.flagged} />
+                      <DecisionBadge decision={decisions[selectedRecord.id]} />
+                    </div>
+                    <p className="text-xs text-ink-secondary">
+                      {selectedRecord.data?.vendor_name || `Vendor #${selectedRecord.data?.vendor_id ?? '?'}`}
+                      {' · '}
+                      <span className="font-mono font-medium text-ink tabular-nums">
+                        {formatCurrency(getRecordAmount(selectedRecord.data), 2)}
+                      </span>
+                      {' · '}
+                      <span className="font-mono tabular-nums">
+                        {selectedRecord.data?.date || selectedRecord.data?.invoice_date || 'No date'}
+                      </span>
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => setSelectedRecord(null)}
+                    aria-label="Close audit drawer"
+                    className="p-1.5 rounded-md text-ink-muted hover:text-ink hover:bg-subtle transition-colors">
+                    <Icon name="close" className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Drawer Tabs */}
+                <div className="px-6 border-b border-line flex items-center gap-5 bg-subtle/30">
+                  {[
+                    { id: 'analysis', label: 'Analysis', icon: 'fileText' },
+                    { id: 'copilot', label: 'Ask Copilot', icon: 'message' },
+                    { id: 'similar', label: 'Similar Cases', icon: 'layers' },
+                    { id: 'json', label: 'Raw Payload', icon: 'code' },
+                  ].map(tab => {
+                    const active = drawerTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        onClick={() => {
+                          setDrawerTab(tab.id);
+                          if (tab.id === 'similar' && similarCases.length === 0) {
+                            fetchSimilarCases(selectedRecord.id);
+                          }
+                        }}
+                        className={`inline-flex items-center gap-1.5 py-3 text-xs font-medium border-b-2 transition-colors ${
+                          active
+                            ? 'border-accent text-ink'
+                            : 'border-transparent text-ink-secondary hover:text-ink'
+                        }`}>
+                        <Icon name={tab.icon} className="w-3.5 h-3.5" />
+                        {tab.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Drawer Scrollable Body */}
+                <div className="flex-1 overflow-y-auto p-6 space-y-5">
+                  {drawerTab === 'analysis' && (
+                    <>
+                      {/* Invoice Key Metadata Grid */}
+                      <div className="grid grid-cols-2 gap-3 p-4 rounded-lg bg-canvas border border-line text-xs">
+                        <div>
+                          <span className="text-ink-muted block">Risk Score</span>
+                          <span className="font-mono text-sm font-semibold text-ink tabular-nums mt-0.5 block">
+                            {selectedRecord.risk_score} / 100
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-ink-muted block">Recommended Action</span>
+                          <span className="font-medium text-ink mt-0.5 block">
+                            {selectedRecord.action === 'MANUAL_REVIEW' ? 'Manual Review' : 'Auto-Approved'}
+                          </span>
+                        </div>
+                        <div className="col-span-2 pt-2 border-t border-line">
+                          <span className="text-ink-muted block">Line Item / Description</span>
+                          <span className="text-ink mt-0.5 block leading-relaxed">
+                            {selectedRecord.data?.description || selectedRecord.data?.items || '—'}
+                          </span>
+                        </div>
+                        {selectedRecord.data?.category && (
+                          <div className="col-span-2">
+                            <span className="text-ink-muted block">Category</span>
+                            <span className="text-ink mt-0.5 block">{selectedRecord.data.category}</span>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Detected Risk Signals */}
+                      <div>
+                        <h3 className="text-xs font-semibold text-ink mb-2">Triggered Risk Signals</h3>
+                        {(selectedRecord.risk_factors || []).length === 0 ? (
+                          <p className="text-xs text-ink-muted">No anomaly signals triggered for this invoice.</p>
+                        ) : (
+                          <div className="flex flex-wrap gap-1.5">
+                            {selectedRecord.risk_factors.map(f => (
+                              <FactorTag key={f} factor={f} />
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Copilot Explanation Card */}
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between">
+                          <h3 className="text-xs font-semibold text-ink">Copilot Summary</h3>
+                          {aiExplanation?.model && aiExplanation.model !== 'N/A' && (
+                            <span className="font-mono text-[11px] text-ink-muted">{aiExplanation.model}</span>
+                          )}
+                        </div>
+
+                        <div className="p-4 rounded-lg bg-canvas border border-line text-sm text-ink leading-relaxed">
+                          {aiLoading ? (
+                            <div className="space-y-2">
+                              <div className="h-3 bg-subtle rounded animate-pulse w-5/6" />
+                              <div className="h-3 bg-subtle rounded animate-pulse w-4/6" />
+                              <div className="h-3 bg-subtle rounded animate-pulse w-3/6" />
+                            </div>
+                          ) : isExplanationOffline ? (
+                            <div className="space-y-2 text-xs text-ink-secondary">
+                              <p className="font-medium text-ink">Automated narrative summary unavailable (LLM offline).</p>
+                              <p>
+                                Deterministic risk signals remain active above: this invoice scored{' '}
+                                <strong className="text-ink font-mono">{selectedRecord.risk_score}/100</strong> based on{' '}
+                                {(selectedRecord.risk_factors || []).join(', ') || 'baseline scoring'}.
+                              </p>
+                            </div>
+                          ) : aiExplanation?.explanation ? (
+                            <div className="whitespace-pre-wrap text-[13px] text-ink-secondary">
+                              {aiExplanation.explanation}
+                            </div>
+                          ) : (
+                            <p className="text-xs text-ink-muted">No analysis available.</p>
+                          )}
+                        </div>
+                      </div>
+                    </>
+                  )}
+
+                  {drawerTab === 'copilot' && (
+                    <div className="flex flex-col h-full min-h-[380px]">
+                      <div className="flex-1 space-y-3 mb-4">
+                        {chatMessages.length === 0 ? (
+                          <div className="p-5 rounded-lg bg-canvas border border-line space-y-3">
+                            <p className="text-xs font-medium text-ink">
+                              Ask a follow-up question about invoice {getRecordId(selectedRecord)}
+                            </p>
+                            <div className="flex flex-wrap gap-2">
+                              {[
+                                'Why was this invoice flagged?',
+                                'What documents should I request from this vendor?',
+                                'Does the amount match the description?',
+                              ].map(prompt => (
+                                <button
+                                  key={prompt}
+                                  onClick={() => handleSendChat(prompt)}
+                                  className="text-left px-3 py-1.5 rounded-md text-xs bg-surface border border-line text-ink-secondary hover:text-ink hover:border-line-strong transition-colors">
+                                  {prompt}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        ) : (
+                          chatMessages.map((msg, i) => (
+                            <div
+                              key={i}
+                              className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                              <div
+                                className={`max-w-[85%] px-3.5 py-2.5 rounded-lg text-[13px] leading-relaxed ${
+                                  msg.role === 'user'
+                                    ? 'bg-accent text-white'
+                                    : 'bg-canvas border border-line text-ink'
+                                }`}>
+                                {msg.content}
+                              </div>
+                            </div>
+                          ))
+                        )}
+                        {chatSending && (
+                          <div className="flex justify-start">
+                            <div className="px-3.5 py-2.5 rounded-lg bg-canvas border border-line text-xs text-ink-muted">
+                              Drafting response...
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex gap-2 pt-3 border-t border-line">
+                        <input
+                          type="text"
+                          placeholder="Ask a question about this transaction..."
+                          value={chatInput}
+                          onChange={(e) => setChatInput(e.target.value)}
+                          onKeyDown={(e) => e.key === 'Enter' && handleSendChat()}
+                          className="flex-1 px-3.5 py-2 rounded-md bg-canvas border border-line text-xs text-ink placeholder:text-ink-muted focus:outline-none focus:border-accent"
+                        />
+                        <button
+                          onClick={() => handleSendChat()}
+                          disabled={!chatInput.trim() || chatSending}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-accent hover:bg-accent-hover text-white text-xs font-medium disabled:opacity-40 transition-colors">
+                          <Icon name="send" className="w-3.5 h-3.5" />
+                          Send
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {drawerTab === 'similar' && (
+                    <div className="space-y-3">
+                      {similarLoading ? (
+                        <div className="space-y-2.5">
+                          {[1, 2, 3].map(k => (
+                            <div key={k} className="h-16 rounded-lg bg-subtle animate-pulse" />
+                          ))}
+                        </div>
+                      ) : similarCases.length === 0 ? (
+                        <div className="py-12 text-center text-xs text-ink-muted">
+                          No similar invoices found for this transaction.
+                        </div>
+                      ) : (
+                        similarCases.map((sim, i) => {
+                          const p = sim.payload || {};
+                          const matchedRec = records.find(r => String(r.id) === String(sim.id));
+                          const amount = getRecordAmount(p);
+                          const desc = p.description || p.items || p.text || '—';
+
+                          return (
+                            <div
+                              key={`${sim.id}-${i}`}
+                              onClick={() => matchedRec && openRecordDrawer(matchedRec)}
+                              className={`p-3.5 rounded-lg bg-canvas border border-line space-y-1.5 ${
+                                matchedRec ? 'hover:border-line-strong cursor-pointer transition-colors' : ''
+                              }`}>
+                              <div className="flex items-center justify-between gap-2 text-xs">
+                                <div className="flex items-center gap-2">
+                                  <span className="font-mono font-semibold text-ink">
+                                    {p.invoice_number || sim.id}
+                                  </span>
+                                  {p.vendor_name && (
+                                    <span className="text-ink-secondary">{p.vendor_name}</span>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-2.5 tabular-nums">
+                                  {amount > 0 && (
+                                    <span className="font-mono font-medium text-ink">
+                                      {formatCurrency(amount, 2)}
+                                    </span>
+                                  )}
+                                  <span className="px-2 py-0.5 rounded bg-subtle text-ink-secondary font-mono text-[11px]">
+                                    {(Number(sim.score || 0) * 100).toFixed(1)}% match
+                                  </span>
+                                </div>
+                              </div>
+                              <p className="text-xs text-ink-secondary line-clamp-2">{String(desc)}</p>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  )}
+
+                  {drawerTab === 'json' && (
+                    <pre className="p-4 rounded-lg bg-canvas border border-line text-xs font-mono text-ink-secondary overflow-x-auto leading-relaxed">
+                      {JSON.stringify(selectedRecord.data, null, 2)}
+                    </pre>
+                  )}
+                </div>
+
+                {/* Drawer Footer Actions */}
+                <div className="px-6 py-3.5 border-t border-line bg-subtle/30 flex items-center justify-between gap-3">
+                  <button
+                    onClick={() => setSelectedRecord(null)}
+                    className="px-3.5 py-2 rounded-md border border-line bg-surface hover:bg-subtle text-xs font-medium text-ink-secondary hover:text-ink transition-colors">
+                    Close
+                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => setReviewDecision(selectedRecord.id, 'escalated')}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/15 text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-500/20 text-xs font-medium transition-colors">
+                      <Icon name="flag" className="w-3.5 h-3.5" />
+                      Escalate
+                    </button>
+                    <button
+                      onClick={() => setReviewDecision(selectedRecord.id, 'cleared')}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium transition-colors">
+                      <Icon name="check" className="w-3.5 h-3.5" />
+                      Approve &amp; Clear
+                    </button>
+                  </div>
+                </div>
+              </aside>
+            </div>
+          )}
+
+          {/* ==================== VENDOR DETAIL SLIDE-OVER DRAWER ==================== */}
+          {selectedVendor && (
+            <div
+              className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-[2px]"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setSelectedVendor(null);
+              }}>
+              <aside
+                className="drawer-enter w-full max-w-xl bg-surface border-l border-line h-full flex flex-col shadow-2xl"
+                role="dialog"
+                aria-modal="true"
+                aria-label="Vendor profile panel">
+                <div className="px-6 py-4 border-b border-line flex items-start justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2.5">
+                      <h2 className="text-base font-semibold text-ink">
+                        {selectedVendor.vendor_name || `Vendor #${selectedVendor.vendor_id}`}
+                      </h2>
+                      <RiskBadge
+                        score={selectedVendor.vendor_risk_score}
+                        flagged={selectedVendor.risk_level === 'HIGH'}
+                      />
+                    </div>
+                    <p className="text-xs text-ink-muted font-mono">
+                      Vendor ID #{selectedVendor.vendor_id} · Score {selectedVendor.vendor_risk_score}/100
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => setSelectedVendor(null)}
+                    aria-label="Close vendor drawer"
+                    className="p-1.5 rounded-md text-ink-muted hover:text-ink hover:bg-subtle transition-colors">
+                    <Icon name="close" className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="flex-1 overflow-y-auto p-6 space-y-5">
+                  <div className="grid grid-cols-3 gap-3">
+                    <div className="p-3 rounded-lg bg-canvas border border-line">
+                      <span className="text-[11px] text-ink-muted block">Total Spend</span>
+                      <span className="font-mono text-sm font-semibold text-ink tabular-nums mt-0.5 block">
+                        {formatCurrency(selectedVendor.metrics?.total_spend)}
+                      </span>
+                    </div>
+                    <div className="p-3 rounded-lg bg-canvas border border-line">
+                      <span className="text-[11px] text-ink-muted block">Flagged Invoices</span>
+                      <span className="font-mono text-sm font-semibold text-red-600 dark:text-red-400 tabular-nums mt-0.5 block">
+                        {selectedVendor.metrics?.flagged_transactions ?? 0} / {selectedVendor.metrics?.transaction_count ?? 0}
+                      </span>
+                    </div>
+                    <div className="p-3 rounded-lg bg-canvas border border-line">
+                      <span className="text-[11px] text-ink-muted block">Anomaly Rate</span>
+                      <span className="font-mono text-sm font-semibold text-ink tabular-nums mt-0.5 block">
+                        {((selectedVendor.metrics?.anomaly_rate || 0) * 100).toFixed(1)}%
+                      </span>
+                    </div>
+                  </div>
+
+                  {(selectedVendor.risk_factors || []).length > 0 && (
+                    <div>
+                      <h3 className="text-xs font-semibold text-ink mb-2">Risk Profile Factors</h3>
+                      <div className="flex flex-wrap gap-1.5">
+                        {selectedVendor.risk_factors.map(f => (
+                          <FactorTag key={f} factor={f} />
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div>
+                    <div className="flex items-center justify-between mb-2">
+                      <h3 className="text-xs font-semibold text-ink">Recent Invoices</h3>
+                      {vendorDetail && (
+                        <span className="text-xs text-ink-muted tabular-nums">
+                          {vendorDetail.transaction_count} total
+                        </span>
+                      )}
+                    </div>
+
+                    {vendorDetailLoading ? (
+                      <div className="space-y-2">
+                        {[1, 2, 3, 4].map(k => (
+                          <div key={k} className="h-12 rounded-lg bg-subtle animate-pulse" />
+                        ))}
+                      </div>
+                    ) : (vendorDetail?.transactions || []).length === 0 ? (
+                      <p className="text-xs text-ink-muted py-4">No transactions recorded.</p>
+                    ) : (
+                      <div className="border border-line rounded-lg divide-y divide-line overflow-hidden">
+                        {vendorDetail.transactions.slice(0, 25).map(tx => (
+                          <div
+                            key={tx.id}
+                            onClick={() => openRecordDrawer(tx)}
+                            className="px-3.5 py-2.5 bg-canvas hover:bg-subtle cursor-pointer flex items-center justify-between gap-3 text-xs transition-colors">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span className="font-mono font-medium text-ink">{getRecordId(tx)}</span>
+                                <RiskBadge score={tx.risk_score} flagged={tx.flagged} compact />
+                              </div>
+                              <p className="text-ink-muted truncate mt-0.5">
+                                {tx.data?.description || tx.data?.items || '—'}
+                              </p>
+                            </div>
+                            <div className="text-right shrink-0 tabular-nums">
+                              <div className="font-mono font-medium text-ink">
+                                {formatCurrency(getRecordAmount(tx.data), 2)}
+                              </div>
+                              <div className="font-mono text-[11px] text-ink-muted">
+                                {tx.data?.date || '—'}
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </aside>
+            </div>
+          )}
+
+          {/* Toast Feedback */}
+          {toast && (
+            <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-lg bg-ink text-surface text-xs font-medium shadow-lg flex items-center gap-2">
+              <Icon name={toast.tone === 'warning' ? 'flag' : 'check'} className="w-3.5 h-3.5" />
+              <span>{toast.message}</span>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
